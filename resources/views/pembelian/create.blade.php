@@ -16,7 +16,6 @@
             <p class="text-xs text-gray-400">Catat pembelian produk dari suplier</p>
         </div>
 
-        {{-- DEBUG ERRORS --}}
         @if($errors->any())
             <div class="mb-4 bg-red-50 border border-red-200 text-red-600 px-4 py-3 rounded-xl text-sm">
                 <ul class="list-disc list-inside space-y-1">
@@ -24,14 +23,6 @@
                         <li>{{ $error }}</li>
                     @endforeach
                 </ul>
-            </div>
-        @endif
-
-        {{-- SESSION DEBUG --}}
-        @if(session('debug_data'))
-            <div class="mb-4 bg-blue-50 border border-blue-200 text-blue-600 px-4 py-3 rounded-xl text-sm">
-                <strong>Debug Data:</strong>
-                <pre class="text-xs mt-2">{{ json_encode(session('debug_data'), JSON_PRETTY_PRINT) }}</pre>
             </div>
         @endif
 
@@ -169,7 +160,7 @@
                             <td class="py-3">
                                 <span class="px-2 py-0.5 rounded-lg text-xs font-semibold
                                     {{ $p->stok_gudang <= 5 ? 'bg-red-100 text-red-600' : 'bg-blue-100 text-blue-700' }}">
-                                    {{ $p->stok_gudang }} pcs
+                                    {{ $p->stok_gudang }} dus
                                 </span>
                             </td>
                             <td class="py-3 text-gray-600">Rp {{ number_format($p->harga_satuan, 0, ',', '.') }}</td>
@@ -288,7 +279,6 @@
             }
         });
 
-        // FUNGSI SIMPAN DENGAN FETCH 
         function simpanPembelian() {
             // Validasi basic
             const tanggal = document.getElementById('tanggal').value;
@@ -322,12 +312,6 @@
             const form = document.getElementById('formPembelian');
             const formData = new FormData(form);
 
-            // Debug: log semua data
-            console.log('=== DATA YANG DIKIRIM ===');
-            for (let pair of formData.entries()) {
-                console.log(pair[0] + ': ' + pair[1]);
-            }
-
             // Kirim dengan fetch
             fetch('{{ route("pembelian.store") }}', {
                 method: 'POST',
@@ -340,7 +324,6 @@
             })
             .then(response => response.json())
             .then(data => {
-                console.log('Response:', data);
                 if (data.success) {
                     alert('Pembelian berhasil disimpan!');
                     window.location.href = data.redirect;

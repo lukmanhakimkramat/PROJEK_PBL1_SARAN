@@ -49,7 +49,7 @@
                         class="w-full border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#2d6a4f]">
                     </div>
                     <div>
-                        <label class="block text-sm font-medium text-gray-700 mb-1">Min. Beli Grosir (pcs)</label>
+                        <label class="block text-sm font-medium text-gray-700 mb-1">Min. Beli Grosir (dus)</label>
                         <input type="number" name="minimal_beli_grosir" id="minBeliGrosir" value="{{ old('minimal_beli_grosir', 0) }}" min="0"
                         class="w-full border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#2d6a4f]">
                     </div>
@@ -215,7 +215,7 @@ function updatePreview() {
         teks += `Eceran: beli min <b>${minEceran} pcs</b> → hemat <b>${besar}%</b><br>`;
     }
     if (lokasi === 'semua' || lokasi === 'gudang') {
-        teks += `Grosir: beli min <b>${minGrosir} pcs</b> → hemat <b>${besar}%</b>`;
+        teks += `Grosir: beli min <b>${minGrosir} dus</b> → hemat <b>${besar}%</b>`;
     }
     preview.innerHTML = teks;
 }

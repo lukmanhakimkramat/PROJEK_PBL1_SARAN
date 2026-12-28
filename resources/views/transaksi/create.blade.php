@@ -126,7 +126,7 @@
                             <td class="py-3">
                                 <span class="px-2 py-0.5 rounded-lg text-xs font-semibold
                                     {{ $p->stok_gudang <= 10 ? 'bg-red-100 text-red-600' : 'bg-blue-100 text-blue-700' }}">
-                                    {{ $p->stok_gudang }} pcs
+                                    {{ $p->stok_gudang }} dus
                                 </span>
                             </td>
                             <td class="py-3">
@@ -332,7 +332,7 @@
                     const tBadge = row.children[3]?.querySelector('span');
                     const gBadge = row.children[4]?.querySelector('span');
                     if (tBadge) { tBadge.textContent = data.stok_toko + ' pcs'; tBadge.className = 'px-2 py-0.5 rounded-lg text-xs font-semibold ' + (data.stok_toko <= 10 ? 'bg-red-100 text-red-600' : 'bg-green-100 text-green-700'); }
-                    if (gBadge) { gBadge.textContent = data.stok_gudang + ' pcs'; gBadge.className = 'px-2 py-0.5 rounded-lg text-xs font-semibold ' + (data.stok_gudang <= 10 ? 'bg-red-100 text-red-600' : 'bg-blue-100 text-blue-700'); }
+                    if (gBadge) { gBadge.textContent = data.stok_gudang + ' dus'; gBadge.className = 'px-2 py-0.5 rounded-lg text-xs font-semibold ' + (data.stok_gudang <= 10 ? 'bg-red-100 text-red-600' : 'bg-blue-100 text-blue-700'); }
                     // sync keranjang stok snapshot
                     keranjang.forEach(k => { if (k.id_produk === id) { k.stokToko = data.stok_toko; k.stokGudang = data.stok_gudang; k.hargaSatuan = data.harga_satuan; k.hargaGrosir = data.harga_grosir; }});
                 }
@@ -407,6 +407,7 @@
                 nama,
                 hargaSatuan,
                 hargaGrosir,
+                minimalGrosir: parseInt(row.dataset.minimalGrosir) || 0,
                 stokToko,
                 stokGudang,
                 jumlah: 1,
@@ -437,9 +438,11 @@
             const subtotalProduk = harga * item.jumlah;
             const maxStok = item.tipe === 'grosir' ? item.stokGudang : item.stokToko;
             const stokKurang = item.jumlah > maxStok;
+            const minimumKurang = item.tipe === 'grosir' && item.minimalGrosir > 0 && item.jumlah < item.minimalGrosir;
 
             const div = document.createElement('div');
-            div.className = `${stokKurang ? 'bg-red-50 border-red-200' : 'bg-gray-100 border-gray-200'} border rounded-xl p-3 text-sm mb-2`;
+            const perluPeringatan = stokKurang || minimumKurang;
+            div.className = `${perluPeringatan ? 'bg-red-50 border-red-200' : 'bg-gray-100 border-gray-200'} border rounded-xl p-3 text-sm mb-2`;
 
             div.innerHTML = `
                 <div class="flex justify-between items-start mb-2">
@@ -462,6 +465,7 @@
                     <span>Rp ${formatRp(subtotalProduk)}</span>
                 </div>
                 ${stokKurang ? `<div class="text-[10px] text-red-500 mt-1">⚠ Stok ${item.tipe} sisa ${maxStok}</div>` : ''}
+                ${minimumKurang ? `<div class="text-[10px] text-red-500 mt-1">⚠ Minimal pembelian grosir ${item.minimalGrosir} dus</div>` : ''}
             `;
             list.appendChild(div);
         });
@@ -538,8 +542,20 @@
         renderKeranjang();
     }
 
+    function cekMinimumGrosir() {
+        const item = keranjang.find(item =>
+            item.tipe === 'grosir' && item.minimalGrosir > 0 && item.jumlah < item.minimalGrosir
+        );
+        if (!item) return true;
+
+        renderKeranjang();
+        alert(`Minimal pembelian grosir ${item.nama} adalah ${item.minimalGrosir} dus.`);
+        return false;
+    }
+
     async function checkout() {
         if (keranjang.length === 0) return alert('Keranjang kosong!');
+        if (!cekMinimumGrosir()) return;
         // re-sync sekali sebelum buka modal — cegah stale checkout
         await syncStok();
         let stokAman = true;
@@ -558,6 +574,8 @@
 
     // FIX: pastikan keranjang ter-set ulang sebelum submit (antisipasi perubahan di modal)
     function submitTransaksi() {
+        if (!cekMinimumGrosir()) return;
+
         const bayar = parseInt(document.getElementById('inputBayar').value) || 0;
         const total = parseInt(document.getElementById('modalTotal').textContent.replace(/[^0-9]/g, '')) || 0;
 

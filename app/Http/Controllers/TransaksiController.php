@@ -96,7 +96,7 @@ class TransaksiController extends Controller
             $tipe   = $item['tipe'];
 
             if ($tipe === 'grosir' && $produk->minimal_grosir > 0 && $jumlah < $produk->minimal_grosir) {
-                $errorsStok[] = "Minimal pembelian grosir {$produk->nama_produk} adalah {$produk->minimal_grosir} pcs.";
+                $errorsStok[] = "Minimal pembelian grosir {$produk->nama_produk} adalah {$produk->minimal_grosir} dus.";
                 continue;
             }
 
@@ -351,7 +351,19 @@ class TransaksiController extends Controller
         'jumlah.*'     => 'required|integer|min:1',
         'harga_beli'   => 'required|array|min:1',
         'harga_beli.*' => 'required|integer|min:0',
+        'id_produk.size' => 'Jumlah produk, jumlah pembelian, dan harga beli harus sama.',
+        'jumlah.size' => 'Jumlah produk, jumlah pembelian, dan harga beli harus sama.',
+        'harga_beli.size' => 'Jumlah produk, jumlah pembelian, dan harga beli harus sama.',
     ]);
+
+    $jumlahProduk = count($request->input('id_produk', []));
+    $jumlahJumlah = count($request->input('jumlah', []));
+    $jumlahHarga = count($request->input('harga_beli', []));
+    if ($jumlahProduk !== $jumlahJumlah || $jumlahProduk !== $jumlahHarga) {
+        $validator->after(function ($validator) {
+            $validator->errors()->add('id_produk', 'Jumlah produk, jumlah pembelian, dan harga beli harus sama.');
+        });
+    }
 
     if ($validator->fails()) {
         if ($request->ajax() || $request->expectsJson()) {
@@ -394,7 +406,7 @@ class TransaksiController extends Controller
                 'subtotal'     => $subtotal,
             ]);
 
-            $produk = Produk::findOrFail($id_produk);
+            $produk = Produk::lockForUpdate()->findOrFail($id_produk);
             $produk->stok_gudang += $jumlah;
             $produk->harga_beli = $harga_beli;
             $produk->save();
@@ -463,12 +475,17 @@ class TransaksiController extends Controller
                 ->where('id_user', Auth::id())
                 ->where('jenis', 'pembelian')
                 ->findOrFail($id);
+            $produkById = [];
             foreach ($pembelian->detail as $detail) {
-                $produk = Produk::find($detail->id_produk);
-                if ($produk) {
-                    $produk->stok_gudang -= $detail->jumlah;
-                    $produk->save();
+                $produk = $produkById[$detail->id_produk] ??= Produk::lockForUpdate()->find($detail->id_produk);
+                if (!$produk || $produk->stok_gudang < $detail->jumlah) {
+                    DB::rollBack();
+                    return back()->with('error', "Stok gudang {$produk?->nama_produk} tidak cukup untuk membatalkan pembelian.");
                 }
+            }
+
+            foreach ($pembelian->detail as $detail) {
+                $produkById[$detail->id_produk]->decrement('stok_gudang', $detail->jumlah);
             }
             // ponytail: jurnal disabled — restore: uncomment baris di bawah
             // JurnalService::voidJurnal('pembelian', $pembelian->id_transaksi);

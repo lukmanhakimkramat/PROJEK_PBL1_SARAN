@@ -69,7 +69,7 @@
                         @endif
                     </td>
                     <td class="py-3 text-gray-600">{{ $d->minimal_beli }} pcs</td>
-                    <td class="py-3 text-gray-600">{{ $d->minimal_beli_grosir }} pcs</td>
+                    <td class="py-3 text-gray-600">{{ $d->minimal_beli_grosir }} dus</td>
                     <td class="py-3 text-gray-500 text-xs">
                         {{ $d->mulai_tgl->format('d/m/Y') }} — {{ $d->selesai_tgl->format('d/m/Y') }}
                     </td>

@@ -135,7 +135,7 @@ class TransaksiControllerTest extends BaseTugasTest
             $this->assertSame(10, $produk->fresh()->stok_gudang);
             $this->assertSame(0, Transaksi::count());
             $this->assertStringContainsString('Minimal pembelian grosir', (string) $response->getSession()->get('errors')->first('stok'));
-            $this->assertStringContainsString('5 pcs', (string) $response->getSession()->get('errors')->first('stok'));
+            $this->assertStringContainsString('5 dus', (string) $response->getSession()->get('errors')->first('stok'));
         }
     }
 
@@ -231,6 +231,7 @@ class TransaksiControllerTest extends BaseTugasTest
         $this->assertInstanceOf(\Illuminate\Http\RedirectResponse::class, $response);
         $this->assertTrue($diskon->fresh()->is_aktif);
         $this->assertSame(9000, (int) $transaksi->total);
+        $this->assertSame(1000, (int) $transaksi->kembalian);
         $this->assertSame(9000, (int) $transaksi->detail->first()->subtotal);
     }
 
@@ -513,6 +514,44 @@ class TransaksiControllerTest extends BaseTugasTest
         $this->assertSame(0, Transaksi::count());
     }
 
+    public function test_post_pembelian_multi_item_tidak_seimbang_mengembalikan_422(): void
+    {
+        $produkA = $this->createProduk();
+        $produkB = $this->createProduk();
+        $produkA->update(['stok_gudang' => 100]);
+        $produkB->update(['stok_gudang' => 100]);
+        $base = ['tanggal' => now()->toDateString(), 'id_produk' => [$produkA->id_produk, $produkB->id_produk], 'metode_pembayaran' => 'tunai'];
+
+        foreach ([['jumlah' => [3], 'harga_beli' => [7000, 8000]], ['jumlah' => [3, 2], 'harga_beli' => [7000]]] as $payload) {
+            $response = $this->postJson('/pembelian', $base + $payload);
+            $response->assertStatus(422);
+            $this->assertSame(100, (int) $produkA->fresh()->stok_gudang);
+            $this->assertSame(100, (int) $produkB->fresh()->stok_gudang);
+            $this->assertSame(0, Transaksi::count());
+        }
+    }
+
+    public function test_post_pembelian_multi_item_valid_mengubah_stok_dan_total(): void
+    {
+        $produkA = $this->createProduk();
+        $produkB = $this->createProduk();
+        $produkA->update(['stok_gudang' => 100]);
+        $produkB->update(['stok_gudang' => 100]);
+
+        $response = $this->postJson('/pembelian', [
+            'tanggal' => now()->toDateString(),
+            'id_produk' => [$produkA->id_produk, $produkB->id_produk],
+            'jumlah' => [3, 2],
+            'harga_beli' => [7000, 8000],
+            'metode_pembayaran' => 'tunai',
+        ]);
+
+        $response->assertOk();
+        $this->assertSame(103, (int) $produkA->fresh()->stok_gudang);
+        $this->assertSame(102, (int) $produkB->fresh()->stok_gudang);
+        $this->assertSame(37000, (int) Transaksi::where('jenis', 'pembelian')->first()->total);
+    }
+
     public function test_show_pembelian_dan_print_struk(): void
     {
         $purchase = Transaksi::create(['jenis' => 'pembelian', 'tanggal' => now()->toDateString(), 'id_user' => $this->pemilik->id, 'total' => 100]);
@@ -538,6 +577,39 @@ class TransaksiControllerTest extends BaseTugasTest
         $this->assertSame(100, $produk->stok_gudang);
         $this->assertSame(50, $produk->stok_toko);
         $this->assertSoftDeleted('transaksi', ['id_transaksi' => $purchase->id_transaksi]);
+    }
+
+    public function test_destroy_pembelian_menolak_stok_gudang_tidak_cukup(): void
+    {
+        $produk = $this->createProduk();
+        $produk->update(['stok_gudang' => 0, 'stok_toko' => 50]);
+        $purchase = Transaksi::create(['jenis' => 'pembelian', 'tanggal' => now()->toDateString(), 'id_user' => $this->pemilik->id, 'total' => 21000]);
+        DetailTransaksi::create(['id_transaksi' => $purchase->id_transaksi, 'id_produk' => $produk->id_produk, 'jumlah' => 3, 'harga_beli' => 7000, 'subtotal' => 21000, 'tipe_stok' => 'gudang']);
+
+        $this->controller->destroyPembelian($purchase->id_transaksi);
+
+        $produk = $produk->fresh();
+        $this->assertSame(0, $produk->stok_gudang);
+        $this->assertSame(50, $produk->stok_toko);
+        $this->assertDatabaseHas('transaksi', ['id_transaksi' => $purchase->id_transaksi, 'deleted_at' => null]);
+    }
+
+    public function test_destroy_pembelian_multitem_stok_tidak_cukup_tidak_mengubah_apapun(): void
+    {
+        $produkA = $this->createProduk();
+        $produkB = $this->createProduk();
+        $produkA->update(['stok_gudang' => 10]);
+        $produkB->update(['stok_gudang' => 0]);
+        $purchase = Transaksi::create(['jenis' => 'pembelian', 'tanggal' => now()->toDateString(), 'id_user' => $this->pemilik->id, 'total' => 56000]);
+        foreach ([[$produkA, 3, 21000], [$produkB, 5, 35000]] as [$produk, $jumlah, $subtotal]) {
+            DetailTransaksi::create(['id_transaksi' => $purchase->id_transaksi, 'id_produk' => $produk->id_produk, 'jumlah' => $jumlah, 'harga_beli' => 7000, 'subtotal' => $subtotal, 'tipe_stok' => 'gudang']);
+        }
+
+        $this->controller->destroyPembelian($purchase->id_transaksi);
+
+        $this->assertSame(10, $produkA->fresh()->stok_gudang);
+        $this->assertSame(0, $produkB->fresh()->stok_gudang);
+        $this->assertDatabaseHas('transaksi', ['id_transaksi' => $purchase->id_transaksi, 'deleted_at' => null]);
     }
 
     public function test_destroy_satu_pembelian_tidak_menghapus_pembelian_lain(): void
